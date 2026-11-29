@@ -65,13 +65,21 @@ test("inquiry prompt, caller audio, silence and remote hangup", async ({ page })
   await page.locator("#call-router").click();
   await expect(page.locator("#status")).toHaveText("통화 중");
   await expect.poll(async () => (await mediaStats(page)).energy).toBeGreaterThan(0);
+  const answeredAt = Date.now();
   // The fixture speaks a Korean repair inquiry, then falls silent.
-  await expect(page.locator("#status")).toHaveText("연결됨", { timeout: 30000 });
+  await expect(page.locator("#status")).toHaveText("연결됨", { timeout: 40000 });
+  expect(Date.now() - answeredAt).toBeGreaterThan(28000);
   await expect(page.locator("#events")).toContainText("통화가 종료되었습니다.");
   const transcript = page.locator("#transcript");
   await expect(transcript).toContainText("세탁기");
   await expect(transcript).toContainText("수리");
   await expect(transcript).not.toContainText("상담사");
+  const classification = page.locator("#classification");
+  await expect(classification).toContainText("세탁기 :");
+  await expect(classification).toContainText("청소기 :");
+  await expect(classification).toContainText("에어컨 :");
+  await expect(classification).toContainText("기타/알 수 없음 :");
+  await expect(classification.locator("div")).toHaveCount(4);
 });
 
 test("hanging up during speech discards the partial inquiry", async ({ page }) => {
@@ -123,4 +131,20 @@ test("cancel while microphone access is pending", async ({ page, context }) => {
   await page.waitForTimeout(1500);
   await expect(page.locator("#status")).toHaveText("연결됨");
   expect(await page.evaluate(() => window.__testPeers.every((pc) => pc.connectionState === "closed"))).toBe(true);
+});
+
+test("classification lookup failure preserves the received transcript", async ({ page }) => {
+  let requests = 0;
+  await page.route("**/inquiries/*", route => {
+    requests++;
+    return requests === 1
+      ? route.fulfill({ json: { status: "done", text: "세탁기가 고장났어요", classification: { status: "pending" } } })
+      : route.fulfill({ status: 404 });
+  });
+  await register(page);
+  await page.locator("#call-router").click();
+  await expect(page.locator("#status")).toHaveText("통화 중");
+  await page.locator("#hangup").click();
+  await expect(page.locator("#classification")).toContainText("분류 결과가 만료");
+  await expect(page.locator("#transcript")).toHaveText("세탁기가 고장났어요");
 });

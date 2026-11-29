@@ -4,6 +4,7 @@ const $ = (id) => document.getElementById(id);
 const state = { registration: "offline", call: "idle", muted: false };
 let user;
 let inquiryKey;
+let callLabel = "문의 안내 테스트 · 7000";
 let audioContext;
 let meterSource;
 let meterFrame;
@@ -50,7 +51,7 @@ function render() {
   $("mute").disabled = state.call !== "active";
   $("mute").textContent = state.muted ? "마이크 켜기" : "마이크 끄기";
   $("mute").setAttribute("aria-pressed", String(state.muted));
-  $("call-label").textContent = calling ? "문의 안내 테스트 · 7000" : ready ? "전화할 준비가 됐습니다" : "통화 준비";
+  $("call-label").textContent = calling ? callLabel : ready ? "전화할 준비가 됐습니다" : "통화 준비";
   $("call-description").textContent = state.call === "active" ? state.muted ? "마이크가 꺼져 있습니다." : "마이크가 켜져 있습니다." : state.call === "dialing" ? "마이크를 허용하고 잠시 기다려 주세요." : ready ? "문의 안내 테스트를 눌러 주세요." : "아래 버튼으로 전화기를 연결해 주세요.";
 }
 
@@ -158,7 +159,7 @@ $("connect").addEventListener("click", async () => {
         onCallAnswered() {
           if (user !== current) return;
           state.call = "active";
-          record("7000 통화가 연결되었습니다.");
+          record(`${callLabel} 통화가 연결되었습니다.`);
           render();
           startMediaDisplay();
           remoteAudio.play().catch(() => showError("소리 재생이 차단되었습니다. 브라우저의 소리 재생 권한을 확인해 주세요."));
@@ -187,12 +188,14 @@ $("connect").addEventListener("click", async () => {
 async function showTranscript(key) {
   const output = $("transcript");
   output.textContent = "전사 결과를 확인하고 있습니다…";
+  let transcriptReceived = false;
   for (let attempt = 0; attempt < 300 && key === inquiryKey; attempt++) {
     try {
       const response = await fetch(`/inquiries/${key}`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
       if (key !== inquiryKey) return;
       if (response.status === 404 && attempt >= 2) {
-        output.textContent = "완료된 녹음이 없습니다. 첫 안내가 끝난 뒤 말하고 3초 동안 기다려 주세요.";
+        if (transcriptReceived) $("classification").textContent = "분류 결과가 만료되었거나 서비스를 다시 시작했습니다.";
+        else output.textContent = "완료된 녹음이 없습니다. 첫 안내가 끝난 뒤 말하고 3초 동안 기다려 주세요.";
         return;
       }
       if (response.ok) {
@@ -200,7 +203,22 @@ async function showTranscript(key) {
         if (key !== inquiryKey) return;
         if (result.status === "done") {
           output.textContent = result.text || "인식된 단어가 없습니다.";
-          return;
+          transcriptReceived = true;
+          const classification = result.classification;
+          const target = $("classification");
+          if (classification?.status === "done") {
+            target.replaceChildren();
+            for (const [product, label] of Object.entries({ washer: "세탁기", vacuum: "청소기", aircon: "에어컨", unknown: "기타/알 수 없음" })) {
+              const row = document.createElement("div");
+              row.textContent = `${label} : ${(classification.probabilities[product] * 100).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}%`;
+              target.append(row);
+            }
+            return;
+          }
+          target.textContent = classification?.status === "pending" ? "상담 분야를 분류하고 있습니다…"
+            : classification?.status === "skipped" ? "인식된 단어가 없어 분류하지 않았습니다."
+            : "분류 결과를 가져오지 못했습니다. 전사 내용은 확인할 수 있습니다.";
+          if (classification?.status !== "pending") return;
         }
         if (result.status === "failed") {
           output.textContent = "녹음 전사에 실패했습니다. 다시 통화해 주세요.";
@@ -214,22 +232,29 @@ async function showTranscript(key) {
     }
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
-  if (key === inquiryKey) output.textContent = "전사 결과를 가져오지 못했습니다. Whisper 서비스 상태를 확인해 주세요.";
+  if (key === inquiryKey) {
+    if (transcriptReceived) $("classification").textContent = "분류 결과 조회 시간이 초과되었습니다.";
+    else output.textContent = "전사 결과를 가져오지 못했습니다. Whisper 서비스 상태를 확인해 주세요.";
+  }
 }
 
-async function callInquiry() {
+async function callDestination(extension, label, inquiry = false) {
   if (state.registration !== "ready" || state.call !== "idle") return;
   showError();
-  inquiryKey = crypto.randomUUID().replaceAll("-", "");
-  $("transcript").textContent = "첫 안내가 끝나면 문의를 말씀해 주세요.";
+  callLabel = `${label} · ${extension}`;
+  inquiryKey = inquiry ? crypto.randomUUID().replaceAll("-", "") : undefined;
+  if (inquiry) {
+    $("classification").textContent = "전사가 완료되면 분류 결과가 표시됩니다.";
+    $("transcript").textContent = "첫 안내가 끝나면 문의를 말씀해 주세요.";
+  }
   state.call = "dialing";
   render();
-  record("7000에 전화합니다.");
+  record(`${callLabel}에 전화합니다.`);
   try {
     // Resume from the click gesture so the meter/audio can run under autoplay rules.
     audioContext ??= new AudioContext();
     await audioContext.resume();
-    await user.call("sip:7000@localhost", { extraHeaders: [`X-Inquiry-Key: ${inquiryKey}`] });
+    await user.call(`sip:${extension}@localhost`, inquiry ? { extraHeaders: [`X-Inquiry-Key: ${inquiryKey}`] } : {});
   } catch (error) {
     const message = error.name === "NotAllowedError" ? "마이크 권한이 거부되었습니다. 주소창의 사이트 설정에서 마이크를 허용해 주세요." : error.name === "NotFoundError" ? "사용할 마이크를 찾지 못했습니다. 마이크 연결을 확인해 주세요." : "통화를 시작하지 못했습니다. 마이크와 전화기 연결을 확인해 주세요.";
     showError(message);
@@ -238,7 +263,7 @@ async function callInquiry() {
   }
 }
 
-$("call-router").addEventListener("click", callInquiry);
+$("call-router").addEventListener("click", () => callDestination("7000", "문의 안내 테스트", true));
 $("hangup").addEventListener("click", async () => {
   if (state.call === "idle" || state.call === "ending") return;
   state.call = "ending";
