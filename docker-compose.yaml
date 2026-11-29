@@ -37,6 +37,29 @@ services:
       retries: 6
     restart: unless-stopped
 
+  laya:
+    profiles: ["laya"]
+    build: ./laya
+    environment:
+      LAYA_DEVICE: cpu
+      LAYA_THREADS: "2"
+      LAYA_MODELS: multilingual
+      LAYA_REVISION: fd4f9dbcf4fde222fd43174bdd4c3b08b789e4e1
+    ports:
+      - "127.0.0.1:8090:8000"
+    volumes:
+      - laya_models:/models
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import json, urllib.request; h=json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)); assert h['checkpoint_devices'].get('multilingual') == 'cpu'"
+      interval: 15s
+      timeout: 5s
+      start_period: 15m
+      retries: 3
+
   whisper:
     build: ./whisper
     environment:
@@ -64,3 +87,4 @@ volumes:
   asterisk_data:
   asterisk_spool:
   whisper_models:
+  laya_models:
