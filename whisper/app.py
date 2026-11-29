@@ -1,4 +1,4 @@
-"""Local single-model CPU transcription service; no VAD or routing logic."""
+"""Local CPU transcription with asynchronous Laya product classification."""
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
@@ -9,7 +9,10 @@ import logging
 import time
 import wave
 
+from classification import classify
+
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import PlainTextResponse
 from faster_whisper import WhisperModel
 from huggingface_hub import snapshot_download
 from starlette.concurrency import run_in_threadpool
@@ -39,13 +42,18 @@ async def lifespan(app: FastAPI):
     app.state.inference_lock = asyncio.Lock()
     logger.info("Whisper model ready")
     app.state.results = {}
+    app.state.classifications = asyncio.Queue(maxsize=16)
+    classifier = asyncio.create_task(process_classifications(app))
     worker = asyncio.create_task(process_inquiries(app))
     try:
         yield
     finally:
         worker.cancel()
+        classifier.cancel()
         with suppress(asyncio.CancelledError):
             await worker
+        with suppress(asyncio.CancelledError):
+            await classifier
         del app.state.model
 
 
@@ -124,18 +132,49 @@ async def process_inquiries(app):
             if expires <= time.monotonic():
                 del app.state.results[key]
         for path in sorted(INQUIRIES.glob("ready-*.wav"), key=lambda p: p.stat().st_mtime):
-            key = path.name.split("-", 2)[1]
+            _, key, call_id = path.name.split("-", 2)
             try:
                 async with app.state.inference_lock:
                     result = await run_in_threadpool(transcribe_recording, app.state.model, path)
-                payload = {"status": "done", **result}
+                payload = {"status": "done", **result,
+                           "classification": {"status": "pending" if result["text"] else "skipped"}}
             except Exception:
                 logger.exception("Call recording transcription failed")
                 payload = {"status": "failed"}
+            entry = (time.monotonic() + RESULT_TTL, payload)
+            app.state.results[call_id] = entry
             if key != "internal":
-                app.state.results[key] = (time.monotonic() + RESULT_TTL, payload)
+                app.state.results[key] = entry
+            if payload.get("classification", {}).get("status") == "pending":
+                try:
+                    app.state.classifications.put_nowait((call_id, payload, time.monotonic()))
+                except asyncio.QueueFull:
+                    payload["classification"] = {"status": "failed", "reason": "busy"}
             path.unlink(missing_ok=True)
         await asyncio.sleep(0.5)
+
+
+async def process_classifications(app):
+    while True:
+        key, payload, queued = await app.state.classifications.get()
+        try:
+            entry = app.state.results.get(key)
+            if not entry or entry[1] is not payload or entry[0] <= time.monotonic():
+                continue
+            if time.monotonic() - queued > 30:
+                payload["classification"] = {"status": "failed", "reason": "busy"}
+                continue
+            try:
+                result = await run_in_threadpool(classify, payload["text"])
+            except Exception as error:
+                logger.warning("Laya classification failed (%s)", type(error).__name__)
+                result = {"status": "failed", "reason": "unavailable"}
+            # A late result must not replace another inquiry using the same lookup key.
+            entry = app.state.results.get(key)
+            if entry and entry[1] is payload and entry[0] > time.monotonic():
+                payload["classification"] = result
+        finally:
+            app.state.classifications.task_done()
 
 
 @app.get("/inquiries/{key}")
@@ -148,3 +187,20 @@ async def inquiry_result(key: str):
     if any(INQUIRIES.glob(f"ready-{key}-*.wav")):
         return {"status": "processing"}
     raise HTTPException(404)
+
+
+@app.get("/routing/{call_id}", response_class=PlainTextResponse)
+async def routing_result(call_id: str):
+    # Asterisk's mktemp identifier is independent of the browser-supplied lookup key.
+    if not re.fullmatch(r"open-[A-Za-z0-9]{10}\.wav", call_id):
+        raise HTTPException(404)
+    entry = app.state.results.get(call_id)
+    if not entry or entry[0] <= time.monotonic():
+        return "pending"
+    payload = entry[1]
+    classification = payload.get("classification", {})
+    if classification.get("status") == "done":
+        return {"washer": "7101", "vacuum": "7102", "aircon": "7103"}.get(classification.get("product"), "failed")
+    if payload["status"] == "failed" or classification.get("status") in ("failed", "skipped"):
+        return "failed"
+    return "pending"
