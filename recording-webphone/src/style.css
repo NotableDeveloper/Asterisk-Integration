@@ -1,0 +1,51 @@
+:root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; color: #23342c; background: #f3f5f0; line-height: 1.6; font-synthesis: none; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1120px; margin: auto; padding: 30px 32px; }
+header, .panel-top { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+header { padding-bottom: 25px; border-bottom: 1px solid #dce3d8; }
+.brand { color: inherit; text-decoration: none; font-weight: 650; }
+.brand span { color: #36785b; margin-right: 8px; }
+.badge { font-size: 11px; color: #5f7165; }
+.intro { padding: 42px 0 30px; }
+.eyebrow { font-size: 10px; letter-spacing: 1.8px; color: #36785b; font-weight: 700; margin: 0 0 8px; }
+h1 { font-size: 36px; letter-spacing: -1.5px; margin: 0 0 10px; }
+.intro > p:last-child { color: #68776c; font-size: 14px; margin: 0; }
+.workspace { display: grid; grid-template-columns: .9fr 1.1fr; gap: 24px; align-items: start; }
+.panel { background: #fff; border: 1px solid #dfe5db; border-radius: 18px; padding: 26px; }
+h2 { font-size: 17px; margin: 0; }
+#status { font-size: 12px; background: #f0f4ec; color: #527058; padding: 4px 11px; border-radius: 20px; }
+.record-display { text-align: center; padding: 32px 0 20px; }
+.record-dot { display: block; width: 44px; height: 44px; border: 12px solid #edf2e9; border-radius: 50%; background: #9aab99; margin: auto auto 12px; }
+.record-dot.active { background: #c64c43; border-color: #fae9e4; }
+#timer { font-size: 46px; font-variant-numeric: tabular-nums; letter-spacing: 2px; }
+#instruction { font-size: 12px; color: #68776c; min-height: 20px; }
+.meter-row { display: flex; gap: 16px; align-items: center; justify-content: space-between; font-size: 11px; color: #68776c; margin-bottom: 22px; }
+meter { width: 60%; accent-color: #2c6b4e; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { font: inherit; cursor: pointer; border: 1px solid #dce4d6; border-radius: 9px; background: white; color: inherit; padding: 10px 16px; }
+button:disabled { cursor: not-allowed; opacity: .4; }
+button:focus-visible, a:focus-visible, audio:focus-visible { outline: 3px solid #6fa683; outline-offset: 3px; }
+.primary, .stop { display: block; width: 100%; font-size: 14px; font-weight: 600; min-height: 46px; }
+.primary { background: #246647; color: #fff; border-color: #246647; }
+.stop { margin-top: 10px; background: #fbf1ed; color: #9c453d; border-color: #eedbd3; }
+.notice, .storage { font-size: 11px; color: #68776c; }
+.notice { min-height: 36px; }
+.tips { border-top: 1px solid #e5e9e0; padding-top: 15px; }
+h3 { font-size: 12px; margin: 0; }
+.tips p { font-size: 11px; color: #68776c; }
+.refresh { font-size: 11px; padding: 7px 10px; flex-shrink: 0; }
+#count { font-size: 12px; color: #71816e; margin-left: 5px; }
+.empty { text-align: center; color: #81907e; padding: 70px 0; font-size: 13px; }
+#recordings { list-style: none; padding: 0; margin: 20px 0 0; max-height: 610px; overflow: auto; }
+.clip { border-top: 1px solid #e5e9e0; padding: 18px 0; }
+.clip:first-child { border-top: none; padding-top: 0; }
+.clip-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.clip time { font-size: 13px; font-weight: 600; }
+.clip a { color: #246647; font-size: 11px; white-space: nowrap; }
+.clip .filename { font-size: 10px; color: #7f8c7a; overflow-wrap: anywhere; margin: 4px 0 9px; }
+.clip audio { width: 100%; height: 36px; }
+.error { padding: 10px; border-radius: 8px; background: #fff0eb; color: #a14434; font-size: 12px; }
+footer { font-size: 10px; color: #7a8775; text-align: center; padding-top: 26px; }
+[hidden] { display: none !important; }
+@media (max-width: 720px) { main { padding: 22px 18px; } .workspace { grid-template-columns: 1fr; } h1 { font-size: 30px; } .panel { padding: 22px; } .brand { font-size: 14px; } }

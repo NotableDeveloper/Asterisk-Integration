@@ -18,6 +18,8 @@ for name in ari pjsip rtp; do
 done
 # Setgid lets the Whisper service read completed recordings and dequeue them.
 install -d -o asterisk -g 10001 -m 2770 /inquiries
+# Persistent evaluation recordings: do not delete finalized or interrupted files.
+install -d -o asterisk -g 10001 -m 2770 /recordings /recordings/.pending
 find /inquiries -maxdepth 1 -type f -name 'open-*.wav' -delete
 mkdir -p /var/run/asterisk
 chown -R asterisk:asterisk /var/run/asterisk /var/log/asterisk /var/spool/asterisk /var/lib/asterisk

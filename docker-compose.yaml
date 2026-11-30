@@ -12,6 +12,7 @@ services:
       - "127.0.0.1:10000-10019:10000-10019/udp"
     volumes:
       - inquiries:/inquiries
+      - ./recordings:/recordings
       - asterisk_data:/var/lib/asterisk
       - asterisk_spool:/var/spool/asterisk
     healthcheck:
@@ -32,6 +33,26 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+  recording-webphone:
+    build:
+      context: .
+      dockerfile: recording-webphone/Dockerfile
+    environment:
+      SIP_PASSWORD: ${SIP_PASSWORD:?Run python3 scripts/init_env.py first}
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - ./recordings:/recordings:ro
+    depends_on:
+      asterisk:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/health"]
       interval: 10s
       timeout: 3s
       retries: 6
