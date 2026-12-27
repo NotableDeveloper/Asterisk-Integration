@@ -1,4 +1,4 @@
-"""Local CPU transcription with asynchronous Laya product classification."""
+"""Local CPU transcription with asynchronous scenario-driven Laya classification."""
 
 import asyncio
 from contextlib import asynccontextmanager, suppress
@@ -10,6 +10,7 @@ import time
 import wave
 
 from classification import classify
+from scenarios import load_scenarios
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import PlainTextResponse
@@ -29,6 +30,8 @@ logger = logging.getLogger("uvicorn.error")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.scenarios = load_scenarios()
+    logger.info("Loaded %d scenario(s); default=%s", len(app.state.scenarios.ordered), app.state.scenarios.default_id)
     logger.info("Loading multilingual Whisper small, device=cpu, compute_type=int8")
     model_path = snapshot_download(
         MODEL_ID,
@@ -58,6 +61,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Fast Contact Router — Whisper", lifespan=lifespan)
+app.state.scenarios = load_scenarios()
 
 
 @app.get("/health")
@@ -66,6 +70,11 @@ async def health():
         "status": "ok", "model": MODEL_ID, "revision": MODEL_REVISION,
         "device": "cpu", "compute_type": "int8", "vad_filter": False,
     }
+
+
+@app.get("/scenarios")
+async def list_scenarios(request: Request):
+    return request.app.state.scenarios.public_dict()
 
 
 def validate_wav(audio: bytes, max_seconds: int = MAX_SECONDS) -> float:
@@ -126,28 +135,49 @@ def transcribe_recording(model, path):
     return transcribe(model, audio, duration)
 
 
+def parse_ready_filename(name: str) -> tuple[str, str, str]:
+    parts = name.split(".", 3)
+    if len(parts) != 4 or parts[0] != "ready":
+        raise ValueError(f"Unexpected inquiry filename: {name}")
+    _, scenario_id, key, call_id = parts
+    return scenario_id, key, call_id
+
+
 async def process_inquiries(app):
     while True:
         for key, (expires, _) in list(app.state.results.items()):
             if expires <= time.monotonic():
                 del app.state.results[key]
-        for path in sorted(INQUIRIES.glob("ready-*.wav"), key=lambda p: p.stat().st_mtime):
-            _, key, call_id = path.name.split("-", 2)
+        for path in sorted(INQUIRIES.glob("ready.*.wav"), key=lambda p: p.stat().st_mtime):
+            try:
+                scenario_id, key, call_id = parse_ready_filename(path.name)
+            except ValueError:
+                logger.warning("Ignoring malformed inquiry file: %s", path.name)
+                path.unlink(missing_ok=True)
+                continue
+            scenario = app.state.scenarios.get(scenario_id)
             try:
                 async with app.state.inference_lock:
                     result = await run_in_threadpool(transcribe_recording, app.state.model, path)
-                payload = {"status": "done", **result,
-                           "classification": {"status": "pending" if result["text"] else "skipped"}}
+                if scenario is None:
+                    logger.warning("Unknown scenario for inquiry recording: %s", scenario_id)
+                    classification = {"status": "failed", "reason": "unknown_scenario"}
+                elif result["text"]:
+                    classification = {"status": "pending"}
+                else:
+                    classification = {"status": "skipped"}
+                payload = {"status": "done", "scenario": scenario_id, **result,
+                           "classification": classification}
             except Exception:
                 logger.exception("Call recording transcription failed")
-                payload = {"status": "failed"}
+                payload = {"status": "failed", "scenario": scenario_id}
             entry = (time.monotonic() + RESULT_TTL, payload)
             app.state.results[call_id] = entry
             if key != "internal":
                 app.state.results[key] = entry
-            if payload.get("classification", {}).get("status") == "pending":
+            if payload.get("classification", {}).get("status") == "pending" and scenario is not None:
                 try:
-                    app.state.classifications.put_nowait((call_id, payload, time.monotonic()))
+                    app.state.classifications.put_nowait((call_id, scenario, payload, time.monotonic()))
                 except asyncio.QueueFull:
                     payload["classification"] = {"status": "failed", "reason": "busy"}
             path.unlink(missing_ok=True)
@@ -156,7 +186,7 @@ async def process_inquiries(app):
 
 async def process_classifications(app):
     while True:
-        key, payload, queued = await app.state.classifications.get()
+        key, scenario, payload, queued = await app.state.classifications.get()
         try:
             entry = app.state.results.get(key)
             if not entry or entry[1] is not payload or entry[0] <= time.monotonic():
@@ -165,7 +195,7 @@ async def process_classifications(app):
                 payload["classification"] = {"status": "failed", "reason": "busy"}
                 continue
             try:
-                result = await run_in_threadpool(classify, payload["text"])
+                result = await run_in_threadpool(classify, payload["text"], scenario)
             except Exception as error:
                 logger.warning("Laya classification failed (%s)", type(error).__name__)
                 result = {"status": "failed", "reason": "unavailable"}
@@ -184,7 +214,7 @@ async def inquiry_result(key: str):
     entry = app.state.results.get(key)
     if entry and entry[0] > time.monotonic():
         return entry[1]
-    if any(INQUIRIES.glob(f"ready-{key}-*.wav")):
+    if any(INQUIRIES.glob(f"ready.*.{key}.*.wav")):
         return {"status": "processing"}
     raise HTTPException(404)
 
@@ -200,7 +230,10 @@ async def routing_result(call_id: str):
     payload = entry[1]
     classification = payload.get("classification", {})
     if classification.get("status") == "done":
-        return {"washer": "7101", "vacuum": "7102", "aircon": "7103"}.get(classification.get("product"), "failed")
+        scenario = app.state.scenarios.get(payload.get("scenario", ""))
+        if not scenario:
+            return "failed"
+        return scenario.extensions.get(classification.get("category"), "failed")
     if payload["status"] == "failed" or classification.get("status") in ("failed", "skipped"):
         return "failed"
     return "pending"

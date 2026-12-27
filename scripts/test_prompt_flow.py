@@ -4,6 +4,7 @@ Requires running Compose services and scripts/requirements-test.txt. No SIP phon
 or external call is used. Each test owns and cleans up its own channels and WAV.
 """
 
+import argparse
 import array
 import base64
 import json
@@ -23,9 +24,19 @@ from websockets.sync.client import connect
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "whisper"))
+
+from scenarios import load_scenarios
 
 
 def main():
+    registry = load_scenarios(ROOT / "scenarios")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--scenario", default=registry.default_id, help="Scenario ID to test")
+    scenario_id = parser.parse_args().scenario
+    if registry.get(scenario_id) is None:
+        raise SystemExit(f"Unknown scenario: {scenario_id}")
+
     credentials = dict(
         line.split("=", 1) for line in (ROOT / ".env").read_text().splitlines()
         if line.strip() and not line.lstrip().startswith("#")
@@ -33,16 +44,20 @@ def main():
     token = base64.b64encode(("router:" + credentials["ARI_PASSWORD"]).encode()).decode()
     headers = {"Authorization": "Basic " + token}
 
-    def api(method, path, **params):
+    def api(method, path, body=None, **params):
         url = "http://127.0.0.1:8088/ari" + path
         if params:
             url += "?" + urllib.parse.urlencode(params)
-        request = urllib.request.Request(url, method=method, headers=headers)
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req_headers = dict(headers)
+        if data is not None:
+            req_headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(url, method=method, data=data, headers=req_headers)
         with urllib.request.urlopen(request, timeout=10) as response:
-            body = response.read()
-            return json.loads(body) if body else None
+            raw = response.read()
+            return json.loads(raw) if raw else None
 
-    with wave.open(str(ROOT / "asterisk/sounds/greeting.wav")) as file:
+    with wave.open(str(ROOT / "scenarios" / scenario_id / "sounds" / "greeting.wav")) as file:
         greeting_seconds = file.getnframes() / file.getframerate()
 
     def scenario(name, sections, expect_routing):
@@ -73,7 +88,8 @@ def main():
             query = urllib.parse.urlencode({"app": app, "subscribeAll": "true"})
             try:
                 with connect("ws://127.0.0.1:8088/ari/events?" + query, additional_headers=headers, proxy=None) as events:
-                    api("POST", "/channels", endpoint="Local/7000@from-internal/n", app=app,
+                    channel_body = {"variables": {"FCR_SCENARIO": scenario_id}} if scenario_id != registry.default_id else None
+                    api("POST", "/channels", body=channel_body, endpoint="Local/7000@from-internal/n", app=app,
                         channelId=caller_id, otherChannelId=inbound_id)
                     while time.monotonic() < deadline:
                         event = json.loads(events.recv(timeout=50))
@@ -117,7 +133,7 @@ def main():
 
     scenario("speech-with-pause", [(1, 440), (2, 0), (1, 660), (5, 0)], True)
     scenario("no-speech", [(35, 0)], False)
-    print("Asterisk prompt flow: 2 scenarios passed", flush=True)
+    print(f"Asterisk prompt flow ({scenario_id}): 2 scenarios passed", flush=True)
 
 
 if __name__ == "__main__":

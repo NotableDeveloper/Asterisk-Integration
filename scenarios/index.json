@@ -1,0 +1,6 @@
+{
+  "default": "appliances",
+  "scenarios": [
+    "appliances"
+  ]
+}

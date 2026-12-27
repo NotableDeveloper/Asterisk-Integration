@@ -12,10 +12,11 @@ RUN apt-get update \
     && chown app:app /models
 
 WORKDIR /app
-COPY requirements.txt .
+COPY whisper/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py classification.py ./
-COPY tests/ tests/
+COPY whisper/app.py whisper/classification.py whisper/scenarios.py ./
+COPY whisper/tests/ tests/
+COPY scenarios/ scenarios/
 USER app
 EXPOSE 8000
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]

@@ -2,7 +2,9 @@ name: fast-contact-router
 
 services:
   asterisk:
-    build: ./asterisk
+    build:
+      context: .
+      dockerfile: asterisk/Dockerfile
     environment:
       ARI_PASSWORD: ${ARI_PASSWORD:?Run python3 scripts/init_env.py first}
       SIP_PASSWORD: ${SIP_PASSWORD:?Run python3 scripts/init_env.py first}
@@ -82,7 +84,9 @@ services:
       retries: 3
 
   whisper:
-    build: ./whisper
+    build:
+      context: .
+      dockerfile: whisper/Dockerfile
     environment:
       HF_HUB_DISABLE_XET: "1"
       HF_HUB_DISABLE_TELEMETRY: "1"
