@@ -4,6 +4,10 @@ const $ = (id) => document.getElementById(id);
 const state = { registration: "offline", call: "idle", muted: false };
 let user;
 let inquiryKey;
+let scenarios = [];
+let selectedScenario;
+let activeScenario;
+let scenarioRetryTimer;
 let callLabel = "문의 안내 테스트 · 7000";
 let audioContext;
 let meterSource;
@@ -37,6 +41,44 @@ function showError(message = "") {
   $("error").hidden = !message;
 }
 
+function applyScenario(scenario) {
+  selectedScenario = scenario;
+  if (!scenario) return;
+  $("scenario").value = scenario.id;
+  $("scenario-description").textContent = scenario.description;
+  $("call-router-title").textContent = scenario.ui.call_label;
+  $("call-router-hint").textContent = scenario.ui.call_hint;
+  $("example-inquiry").textContent = `“${scenario.ui.example_inquiry}”`;
+  render();
+}
+
+async function loadScenarios() {
+  clearTimeout(scenarioRetryTimer);
+  try {
+    const response = await fetch("/scenarios", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!Array.isArray(data.scenarios) || data.scenarios.length === 0) {
+      throw new Error("Empty scenario list");
+    }
+    scenarios = data.scenarios;
+    const select = $("scenario");
+    select.replaceChildren();
+    for (const item of scenarios) {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = item.name;
+      select.append(option);
+    }
+    const initial = scenarios.find(item => item.id === data.default) ?? scenarios[0];
+    applyScenario(initial);
+  } catch {
+    $("scenario-description").textContent = "시나리오 목록을 불러오는 중입니다… 잠시 후 다시 시도합니다.";
+    render();
+    scenarioRetryTimer = setTimeout(() => { void loadScenarios(); }, 2000);
+  }
+}
+
 function render() {
   const calling = state.call !== "idle";
   const ready = state.registration === "ready";
@@ -46,13 +88,18 @@ function render() {
   $("status").textContent = ({ offline: "", connecting: "연결 중", ready: "연결됨", dialing: "발신 중", active: "통화 중", ending: "종료 중" })[status];
   $("connect").textContent = ready ? "전화기 연결 해제" : state.registration === "connecting" ? "전화기 연결 중…" : "전화기 연결";
   $("connect").disabled = state.registration === "connecting" || calling;
-  $("call-router").disabled = !ready || calling;
+  $("scenario").disabled = calling || scenarios.length === 0;
+  $("call-router").disabled = !ready || calling || !selectedScenario;
   $("hangup").disabled = !calling || state.call === "ending";
   $("mute").disabled = state.call !== "active";
   $("mute").textContent = state.muted ? "마이크 켜기" : "마이크 끄기";
   $("mute").setAttribute("aria-pressed", String(state.muted));
   $("call-label").textContent = calling ? callLabel : ready ? "전화할 준비가 됐습니다" : "통화 준비";
-  $("call-description").textContent = state.call === "active" ? state.muted ? "마이크가 꺼져 있습니다." : "마이크가 켜져 있습니다." : state.call === "dialing" ? "마이크를 허용하고 잠시 기다려 주세요." : ready ? "문의 안내 테스트를 눌러 주세요." : "아래 버튼으로 전화기를 연결해 주세요.";
+  $("call-description").textContent = state.call === "active"
+    ? state.muted ? "마이크가 꺼져 있습니다." : "마이크가 켜져 있습니다."
+    : state.call === "dialing" ? "마이크를 허용하고 잠시 기다려 주세요."
+    : ready ? (selectedScenario ? `${selectedScenario.ui.call_label}를 눌러 주세요.` : "시나리오를 불러오는 중입니다…")
+    : "아래 버튼으로 전화기를 연결해 주세요.";
 }
 
 function stopMediaDisplay() {
@@ -66,13 +113,14 @@ function stopMediaDisplay() {
 
 function ended() {
   const wasCalling = state.call !== "idle";
+  const finishedScenario = activeScenario;
   state.call = "idle";
   state.muted = false;
   stopMediaDisplay();
   render();
   if (wasCalling) {
     record("통화가 종료되었습니다.");
-    if (inquiryKey) void showTranscript(inquiryKey);
+    if (inquiryKey) void showTranscript(inquiryKey, finishedScenario);
   }
 }
 
@@ -185,7 +233,21 @@ $("connect").addEventListener("click", async () => {
   }
 });
 
-async function showTranscript(key) {
+function renderProbabilities(target, probabilities, scenario) {
+  target.replaceChildren();
+  const entries = scenario
+    ? [...scenario.categories, scenario.unknown]
+    : Object.keys(probabilities).map(id => ({ id, label: id }));
+  for (const item of entries) {
+    const probability = probabilities[item.id];
+    if (typeof probability !== "number") continue;
+    const row = document.createElement("div");
+    row.textContent = `${item.label} : ${(probability * 100).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}%`;
+    target.append(row);
+  }
+}
+
+async function showTranscript(key, fallbackScenario) {
   const output = $("transcript");
   output.textContent = "전사 결과를 확인하고 있습니다…";
   let transcriptReceived = false;
@@ -207,12 +269,8 @@ async function showTranscript(key) {
           const classification = result.classification;
           const target = $("classification");
           if (classification?.status === "done") {
-            target.replaceChildren();
-            for (const [product, label] of Object.entries({ washer: "세탁기", vacuum: "청소기", aircon: "에어컨", unknown: "기타/알 수 없음" })) {
-              const row = document.createElement("div");
-              row.textContent = `${label} : ${(classification.probabilities[product] * 100).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}%`;
-              target.append(row);
-            }
+            const scenario = scenarios.find(item => item.id === result.scenario) ?? fallbackScenario;
+            renderProbabilities(target, classification.probabilities, scenario);
             return;
           }
           target.textContent = classification?.status === "pending" ? "상담 분야를 분류하고 있습니다…"
@@ -238,15 +296,14 @@ async function showTranscript(key) {
   }
 }
 
-async function callDestination(extension, label, inquiry = false) {
-  if (state.registration !== "ready" || state.call !== "idle") return;
+async function callDestination(extension, scenario) {
+  if (state.registration !== "ready" || state.call !== "idle" || !scenario) return;
   showError();
-  callLabel = `${label} · ${extension}`;
-  inquiryKey = inquiry ? crypto.randomUUID().replaceAll("-", "") : undefined;
-  if (inquiry) {
-    $("classification").textContent = "전사가 완료되면 분류 결과가 표시됩니다.";
-    $("transcript").textContent = "첫 안내가 끝나면 문의를 말씀해 주세요.";
-  }
+  activeScenario = scenario;
+  callLabel = `${scenario.name} · ${extension}`;
+  inquiryKey = crypto.randomUUID().replaceAll("-", "");
+  $("classification").textContent = "전사가 완료되면 분류 결과가 표시됩니다.";
+  $("transcript").textContent = "첫 안내가 끝나면 문의를 말씀해 주세요.";
   state.call = "dialing";
   render();
   record(`${callLabel}에 전화합니다.`);
@@ -254,7 +311,9 @@ async function callDestination(extension, label, inquiry = false) {
     // Resume from the click gesture so the meter/audio can run under autoplay rules.
     audioContext ??= new AudioContext();
     await audioContext.resume();
-    await user.call(`sip:${extension}@localhost`, inquiry ? { extraHeaders: [`X-Inquiry-Key: ${inquiryKey}`] } : {});
+    await user.call(`sip:${extension}@localhost`, {
+      extraHeaders: [`X-Inquiry-Key: ${inquiryKey}`, `X-Scenario: ${scenario.id}`],
+    });
   } catch (error) {
     const message = error.name === "NotAllowedError" ? "마이크 권한이 거부되었습니다. 주소창의 사이트 설정에서 마이크를 허용해 주세요." : error.name === "NotFoundError" ? "사용할 마이크를 찾지 못했습니다. 마이크 연결을 확인해 주세요." : "통화를 시작하지 못했습니다. 마이크와 전화기 연결을 확인해 주세요.";
     showError(message);
@@ -263,7 +322,11 @@ async function callDestination(extension, label, inquiry = false) {
   }
 }
 
-$("call-router").addEventListener("click", () => callDestination("7000", "문의 안내 테스트", true));
+$("scenario").addEventListener("change", (event) => {
+  const next = scenarios.find(item => item.id === event.target.value);
+  if (next) applyScenario(next);
+});
+$("call-router").addEventListener("click", () => callDestination("7000", selectedScenario));
 $("hangup").addEventListener("click", async () => {
   if (state.call === "idle" || state.call === "ending") return;
   state.call = "ending";
@@ -281,5 +344,9 @@ $("mute").addEventListener("click", () => {
 });
 $("volume").addEventListener("input", () => { remoteAudio.volume = Number($("volume").value); });
 // Best-effort SIP cleanup when leaving; Asterisk's RTP timeout covers abrupt exits.
-window.addEventListener("pagehide", () => { void user?.disconnect().catch(() => {}); });
+window.addEventListener("pagehide", () => {
+  clearTimeout(scenarioRetryTimer);
+  void user?.disconnect().catch(() => {});
+});
 render();
+void loadScenarios();

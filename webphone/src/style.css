@@ -22,11 +22,13 @@ body {
 }
 button,
 input,
+select,
 a {
   -webkit-tap-highlight-color: transparent;
 }
 button,
-input {
+input,
+select {
   font: inherit;
 }
 button {
@@ -38,7 +40,8 @@ button:disabled {
 }
 button:focus-visible,
 a:focus-visible,
-input:focus-visible {
+input:focus-visible,
+select:focus-visible {
   outline: 3px solid #74ad91;
   outline-offset: 4px;
 }
@@ -217,6 +220,38 @@ h2 {
 }
 .button-connect:not(:disabled):hover {
   background: #194f3d;
+}
+.scenario-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.scenario-picker label {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--muted);
+}
+.scenario-picker select {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid #cdd8cb;
+  border-radius: 9px;
+  background: #fff;
+  color: inherit;
+  font-size: 13px;
+}
+.scenario-picker select:disabled {
+  cursor: not-allowed;
+  opacity: .6;
+  background: #f5f7f4;
+}
+.scenario-description {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.5;
 }
 .destination {
   width: 100%;

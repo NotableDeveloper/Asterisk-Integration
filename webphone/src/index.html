@@ -16,7 +16,7 @@
     <section class="intro" aria-labelledby="title">
       <p class="eyebrow">BROWSER SOFTPHONE</p>
       <h1 id="title">직접 말하고,<br>통화 흐름을 확인하세요.</h1>
-      <p>전화기를 연결하고 마이크를 허용하면 바로 시험할 수 있습니다.</p>
+      <p>시나리오를 선택하고 전화기를 연결하면 바로 시험할 수 있습니다.</p>
     </section>
     <div class="workspace">
       <section class="phone panel" aria-label="통화 제어">
@@ -29,7 +29,14 @@
         </div>
         <button id="connect" class="button button-connect" type="button">전화기 연결</button>
         <div id="error" class="error" role="alert" hidden></div>
-        <button id="call-router" class="destination" type="button" disabled><span><strong>문의 안내 테스트</strong><small>안내를 듣고 제품과 문의를 말해 보세요.</small></span><span class="extension">7000 ↗</span></button>
+        <div class="scenario-picker">
+          <label for="scenario">상담 시나리오</label>
+          <select id="scenario" name="scenario" aria-describedby="scenario-description" disabled>
+            <option value="">시나리오 불러오는 중…</option>
+          </select>
+          <p id="scenario-description" class="scenario-description">시나리오 목록을 불러오고 있습니다…</p>
+        </div>
+        <button id="call-router" class="destination" type="button" disabled><span><strong id="call-router-title">문의 안내 테스트</strong><small id="call-router-hint">안내를 듣고 문의 내용을 말해 보세요.</small></span><span class="extension">7000 ↗</span></button>
         <div class="call-controls">
           <button id="mute" class="button button-secondary" type="button" aria-pressed="false" disabled>마이크 끄기</button>
           <button id="hangup" class="button button-hangup" type="button" disabled>통화 종료</button>
@@ -44,8 +51,8 @@
         <section class="guide panel" aria-labelledby="guide-title">
           <p class="eyebrow">TRY A CONVERSATION</p><h2 id="guide-title">이렇게 시험해 보세요</h2>
           <ol>
-            <li><span>01</span><div><strong>전화기를 연결하세요</strong><p>연결되면 통화 버튼이 활성화됩니다.</p></div></li>
-            <li><span>02</span><div><strong>안내가 끝나면 말해 주세요</strong><p>“세탁기가 탈수를 못 해서 수리를 받고 싶어요.”</p></div></li>
+            <li><span>01</span><div><strong>시나리오를 고르고 전화기를 연결하세요</strong><p>연결되면 통화 버튼이 활성화됩니다.</p></div></li>
+            <li><span>02</span><div><strong>안내가 끝나면 말해 주세요</strong><p id="example-inquiry">시나리오 예시를 불러오고 있습니다…</p></div></li>
             <li><span>03</span><div><strong>3초 동안 잠시 멈춰 보세요</strong><p>문의 내용을 바탕으로 상담사를 연결한다는 안내가 나옵니다.</p></div></li>
           </ol>
           <p class="scope-note">두 번째 안내 후 분류 결과에 따라 가상 상담사에게 연결됩니다. 상담사 안내가 끝나면 통화가 종료되고 아래에 전사와 확률이 표시됩니다.</p>
@@ -57,7 +64,7 @@
         <section class="panel activity" aria-labelledby="classification-title">
           <h2 id="classification-title">상담 분야별 분류 확률</h2>
           <p id="classification" role="status">전사가 완료되면 분류 결과가 표시됩니다.</p>
-          <p class="scope-note">네 항목에 대한 모델의 상대적인 예측입니다. 실제 정답률이나 상담사 연결 완료를 뜻하지 않습니다.</p>
+          <p class="scope-note">선택한 시나리오의 각 항목에 대한 모델의 상대적인 예측입니다. 실제 정답률이나 상담사 연결 완료를 뜻하지 않습니다.</p>
         </section>
         <section class="activity panel" aria-labelledby="activity-title"><div class="panel-heading"><h2 id="activity-title">통화 기록</h2><span class="subtle">이 화면에서만 보관</span></div><ol id="events" aria-live="polite"><li class="empty">전화기를 연결하면 상태가 표시됩니다.</li></ol></section>
       </aside>

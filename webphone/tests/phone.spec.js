@@ -110,6 +110,7 @@ test("local credentials are uncached and foreign hosts/origins are refused", asy
   expect(config.headers()["cache-control"]).toContain("no-store");
   expect((await config.json()).username).toBe("1002");
   expect((await request.get("/config.json", { headers: { Host: "foreign.example" } })).status()).toBe(403);
+  expect((await request.get("/scenarios", { headers: { Host: "foreign.example" } })).status()).toBe(403);
   expect((await request.get("/ws", { headers: { Origin: "https://foreign.example" } })).status()).toBe(403);
 });
 
@@ -138,7 +139,7 @@ test("classification lookup failure preserves the received transcript", async ({
   await page.route("**/inquiries/*", route => {
     requests++;
     return requests === 1
-      ? route.fulfill({ json: { status: "done", text: "세탁기가 고장났어요", classification: { status: "pending" } } })
+      ? route.fulfill({ json: { status: "done", scenario: "appliances", text: "세탁기가 고장났어요", classification: { status: "pending" } } })
       : route.fulfill({ status: 404 });
   });
   await register(page);
@@ -147,4 +148,61 @@ test("classification lookup failure preserves the received transcript", async ({
   await page.locator("#hangup").click();
   await expect(page.locator("#classification")).toContainText("분류 결과가 만료");
   await expect(page.locator("#transcript")).toHaveText("세탁기가 고장났어요");
+});
+
+test("switching scenarios updates UI copy and renders dynamic category probabilities", async ({ page }) => {
+  await page.route("**/scenarios", route => route.fulfill({
+    json: {
+      default: "appliances",
+      scenarios: [
+        {
+          id: "appliances",
+          name: "가전제품 고객센터",
+          description: "가전 문의 안내",
+          ui: { call_label: "문의 안내 테스트", call_hint: "제품과 문의를 말해 보세요.", example_inquiry: "세탁기 수리" },
+          categories: [{ id: "washer", label: "세탁기", extension: "7101" }],
+          unknown: { id: "unknown", label: "기타/알 수 없음" },
+        },
+        {
+          id: "banking",
+          name: "은행 고객센터",
+          description: "카드·계좌 문의를 연결합니다.",
+          ui: { call_label: "은행 문의 테스트", call_hint: "카드나 계좌 문의를 말해 보세요.", example_inquiry: "카드를 분실했어요." },
+          categories: [
+            { id: "card", label: "카드", extension: "7111" },
+            { id: "account", label: "계좌", extension: "7112" },
+          ],
+          unknown: { id: "unknown", label: "기타/알 수 없음" },
+        },
+      ],
+    },
+  }));
+  await page.route("**/inquiries/*", route => route.fulfill({
+    json: {
+      status: "done",
+      scenario: "banking",
+      text: "카드를 분실했어요",
+      classification: {
+        status: "done",
+        category: "card",
+        probabilities: { card: 0.92, account: 0.05, unknown: 0.03 },
+      },
+    },
+  }));
+  await page.reload();
+  await expect(page.locator("#scenario")).toHaveValue("appliances");
+  await page.locator("#scenario").selectOption("banking");
+  await expect(page.locator("#scenario-description")).toHaveText("카드·계좌 문의를 연결합니다.");
+  await expect(page.locator("#call-router-title")).toHaveText("은행 문의 테스트");
+  await expect(page.locator("#example-inquiry")).toContainText("카드를 분실했어요.");
+
+  await register(page);
+  await page.locator("#call-router").click();
+  await expect(page.locator("#status")).toHaveText("통화 중");
+  await page.locator("#hangup").click();
+  const classification = page.locator("#classification");
+  await expect(classification).toContainText("카드 : 92%");
+  await expect(classification).toContainText("계좌 : 5%");
+  await expect(classification).toContainText("기타/알 수 없음 : 3%");
+  await expect(classification.locator("div")).toHaveCount(3);
 });
