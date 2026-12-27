@@ -1,6 +1,10 @@
 {
   "default": "appliances",
   "scenarios": [
-    "appliances"
+    "appliances",
+    "insurance",
+    "hospital",
+    "mart",
+    "electronics"
   ]
 }
