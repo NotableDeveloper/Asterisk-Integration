@@ -17,6 +17,9 @@ https://github.com/user-attachments/assets/62bbc79d-e13e-4729-9a66-45f6b66e3a77
 
 가전제품 고객센터(`appliances`) 시나리오에서 안내 음성 재생, 고객 문의 발화, Whisper 전사, Laya 분야 분류, 가상 상담사(`7101`) 연결 및 웹 화면 결과 표시까지의 전체 흐름을 보여준다.
 
+<details>
+<summary>처리 흐름 및 주요 구성 펼치기</summary>
+
 ### 처리 흐름
 
 1. 웹 소프트폰(WebRTC / SIP.js) 또는 SIP 단말에서 시나리오를 선택해 대표 내선(`7000`)으로 발신한다.
@@ -40,3 +43,5 @@ https://github.com/user-attachments/assets/62bbc79d-e13e-4729-9a66-45f6b66e3a77
   - `laya`: 로컬 CPU 기반 다국어 문의 분야 분류 서비스
   - `webphone`: 시나리오 선택과 통화·전사·분류 확률 확인을 지원하는 브라우저 소프트폰
   - `recording-webphone`: 인식률 평가용 원음 WAV를 Asterisk 경유로 수집·재생하는 전용 녹음 웹 소프트폰
+
+</details>
